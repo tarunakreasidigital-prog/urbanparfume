@@ -22,7 +22,7 @@ dialog{border:0;border-radius:10px;width:min(640px,95vw);max-height:90vh}dialog:
 <dialog id="dlg"></dialog><div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
-const CONFIG={API_URL:"TEMPEL_URL_WEB_APP_APPS_SCRIPT_DI_SINI"};
+const CONFIG={API_URL:"https://script.google.com/macros/s/AKfycbxX8-UjrfQLs0MiZD4cva1oeom6ueLmtnZ2e2AXvyzXrKf82qk_UjjbuTQiq9p2kANOzA/exec"};
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),rp=n=>'Rp '+(+n||0).toLocaleString('id-ID');
 // ===== Lapisan API (satu-satunya tempat fetch) =====
 async function apiRequest(action,params={},post=false){
