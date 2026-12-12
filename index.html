@@ -29,7 +29,7 @@ async function apiRequest(action,params={},post=false){
  if(CONFIG.API_URL.startsWith('TEMPEL'))throw new Error('API_URL belum diisi. Tempel URL Web App Apps Script di CONFIG.API_URL pada index.html.');
  const r=post?await fetch(CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,...params})}):await fetch(CONFIG.API_URL+'?'+new URLSearchParams({action,...params}));
  const j=await r.json();if(!j.success)throw new Error(j.message);return j.data}
-const create=(table,data)=>apiRequest('create',{table,data},1),update=(table,id,data)=>apiRequest('update',{table,id,data},1),remove=(table,id)=>apiRequest('delete',{table,id},1),getLogs=(table,id)=>apiRequest('getLogs',{table,id}),exportAll=()=>apiRequest('exportAll'),importAll=data=>apiRequest('importAll',{data},1);
+const create=(table,data)=>apiRequest('create',{table,data},1),update=(table,id,data)=>apiRequest('update',{table,id,data},1),uploadFoto=(name,mime,data)=>apiRequest('upload',{name,mime,data},1),remove=(table,id)=>apiRequest('delete',{table,id},1),getLogs=(table,id)=>apiRequest('getLogs',{table,id}),exportAll=()=>apiRequest('exportAll'),importAll=data=>apiRequest('importAll',{data},1);
 // ===== Konfigurasi UI =====
 const ST=['Belum Berjalan','Sedang Berjalan','Hampir Selesai','Selesai','Macet-Kendala'];
 const EN={status:ST,status_proyek:ST,status_produksi:ST,tingkat_urgensi:['Kritis','Tinggi','Sedang','Rendah'],status_aktif:['Aktif','Arsip'],status_cabang:['Aktif','Tidak Aktif','Persiapan'],
@@ -55,7 +55,7 @@ function render(){nav();const p=PAGES.find(x=>x[0]==page);$('#ttl').textContent=
  $('#v').innerHTML=page=='dash'?dash():page=='set'?sett():p[2].map(tbl).join('')}
 // ===== Tabel generik =====
 const badge=v=>v?`<span class="b ${esc(String(v).split(' ')[0])}">${esc(v)}</span>`:'';
-function cell(k,v){if(k.startsWith('status')||k=='tingkat_urgensi')return badge(v);if(k=='progres_terakhir'&&v!=='')return `<div class="bar"><i style="width:${+v}%"></i></div>${+v}%`;if(/^(nilai|biaya)/.test(k)&&v!=='')return rp(v);return esc(FK[k]?nm(k,v):v)}
+function cell(k,v){if(/^link_(foto|bukti)$/.test(k))return /^https?:/.test(v)?`<a href="${esc(v)}" target="_blank" rel="noopener">Lihat foto</a>`:esc(v);if(k.startsWith('status')||k=='tingkat_urgensi')return badge(v);if(k=='progres_terakhir'&&v!=='')return `<div class="bar"><i style="width:${+v}%"></i></div>${+v}%`;if(/^(nilai|biaya)/.test(k)&&v!=='')return rp(v);return esc(FK[k]?nm(k,v):v)}
 function tbl(t){const h=D[t].headers,q=(F[t+'q']||'').toLowerCase(),sc=h.find(k=>EN[k]&&k.startsWith('status')),sv=F[t+'s']||'';
  let r=rows(t).filter(x=>(!q||JSON.stringify(x).toLowerCase().includes(q))&&(!sv||x[sc]==sv)).slice(-300);
  return `<div class="box"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><b style="flex:1">${t} (${r.length})</b><input placeholder="Cari…" value="${esc(F[t+'q']||'')}" onchange="F['${t}q']=this.value;render()">${sc?`<select onchange="F['${t}s']=this.value;render()"><option value="">Semua status</option>${EN[sc].map(s=>`<option ${s==sv?'selected':''}>${s}</option>`).join('')}</select>`:''}<button onclick="openForm('${t}')">+ Tambah</button><button class="g" onclick="csv('${t}')">CSV</button></div>
@@ -63,11 +63,15 @@ function tbl(t){const h=D[t].headers,q=(F[t+'q']||'').toLowerCase(),sc=h.find(k=
 // ===== Form CRUD =====
 function openForm(t,id){const h=D[t].headers,o=id?rows(t).find(x=>x[h[0]]==id):{};
  const fld=k=>{const v=o[k]??'',ro=k==h[0]||k=='tanggal_waktu';if(ro)return id?`<label>${k}<input value="${esc(v)}" disabled></label>`:'';
-  let i;if(FK[k]){const [pt,pn]=FK[k];i=`<select name="${k}"><option value=""></option>${rows(pt).map(r=>`<option value="${esc(r[idc(pt)])}" ${r[idc(pt)]==v?'selected':''}>${esc(r[pn])} (${esc(r[idc(pt)])})</option>`).join('')}</select>`}
+  let i;if(/^link_(foto|bukti)$/.test(k))i=`<input type="hidden" name="${k}" value="${esc(v)}"><input type="file" accept="image/*" onchange="up(this)"><small>${/^https?:/.test(v)?`<a href="${esc(v)}" target="_blank" rel="noopener">Foto saat ini</a> (pilih file baru untuk mengganti)`:'Belum ada foto'}</small>`;else if(FK[k]){const [pt,pn]=FK[k];i=`<select name="${k}"><option value=""></option>${rows(pt).map(r=>`<option value="${esc(r[idc(pt)])}" ${r[idc(pt)]==v?'selected':''}>${esc(r[pn])} (${esc(r[idc(pt)])})</option>`).join('')}</select>`}
   else if(EN[k])i=`<select name="${k}"><option value=""></option>${EN[k].map(s=>`<option ${s==v?'selected':''}>${s}</option>`).join('')}</select>`;
   else if(ty(k)=='textarea')i=`<textarea name="${k}" rows="2">${esc(v)}</textarea>`;else i=`<input name="${k}" type="${ty(k)}" value="${esc(v)}" ${ty(k)=='number'?'min="0"'+(k=='progres_terakhir'?' max="100"':''):''}>`;
   return `<label class="${ty(k)=='textarea'?'full':''}">${k}${i}</label>`};
  $('#dlg').innerHTML=`<form class="f" onsubmit="save(event,'${t}','${id||''}')"><h3 class="full">${id?'Edit':'Tambah'} ${t}</h3>${h.map(fld).join('')}<div class="full"><button>Simpan</button> <button type="button" class="g" onclick="dlg.close()">Batal</button></div></form>`;$('#dlg').showModal()}
+async function up(el){const f=el.files[0];if(!f)return;const lb=el.parentElement,hid=lb.querySelector('input[type=hidden]'),sm=lb.querySelector('small'),btn=el.form.querySelector('button');btn.disabled=true;sm.textContent='Mengunggah…';
+ try{const bm=await createImageBitmap(f),s=Math.min(1,1280/Math.max(bm.width,bm.height)),c=document.createElement('canvas');c.width=Math.round(bm.width*s);c.height=Math.round(bm.height*s);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+  const data=c.toDataURL('image/jpeg',0.8).split(',')[1],r=await uploadFoto(f.name.replace(/\.[^.]+$/,'')+'.jpg','image/jpeg',data);hid.value=r.url;sm.innerHTML='Terunggah ✓ <a href="'+esc(r.url)+'" target="_blank" rel="noopener">lihat</a>'}
+ catch(e){hid.value='';sm.textContent='Gagal: '+e.message;toast(e.message,1)}btn.disabled=false}
 async function save(e,t,id){e.preventDefault();const d={};new FormData(e.target).forEach((v,k)=>d[k]=v);
  const a=d.tanggal_mulai_penanganan||d.tanggal_mulai,b=d.tanggal_selesai||d.realisasi_selesai;if(a&&b&&b<a&&!confirm('Tanggal selesai lebih awal dari tanggal mulai. Lanjutkan?'))return;
  if(STC[t]&&d[STC[t]]=='Selesai'&&!b&&t!='DATA_ANGGARAN'&&t!='DATA_PENGADAAN'&&!confirm('Status Selesai tanpa tanggal selesai. Lanjutkan?'))return;
