@@ -1,0 +1,112 @@
+<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dashboard Monitoring PSA & Proyek</title>
+<style>
+:root{--bg:#f6f7f9;--ink:#1b2430;--navy:#12355b;--teal:#0f8b8d;--gold:#d9a521;--line:#dde2e8}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;background:var(--bg);color:var(--ink);display:flex;min-height:100vh}
+aside{width:210px;background:var(--navy);color:#fff;padding:12px;flex:none}aside h1{font-size:15px;color:var(--gold)}
+aside a{display:block;padding:9px 10px;border-radius:6px;color:#cfe0f1;cursor:pointer}aside a.on,aside a:hover{background:#1d4a7a;color:#fff}
+main{flex:1;min-width:0;padding:14px}header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}header b{flex:1}
+button,input,select,textarea{font:inherit;padding:6px 9px;border:1px solid var(--line);border-radius:6px;background:#fff}
+button{cursor:pointer;background:var(--navy);color:#fff;border:0}button.g{background:#fff;color:var(--navy);border:1px solid var(--line)}button.r{background:#b3261e}
+.k{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:12px}.k div{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px}.k b{font-size:22px;display:block}.k small{color:#667}
+.box{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:12px}.w{overflow-x:auto}
+table{border-collapse:collapse;width:100%}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}th{background:#eef2f6}
+.b{padding:2px 7px;border-radius:10px;font-size:12px;background:#e5e8ec}.b.Selesai,.b.Dibayar,.b.Diterima,.b.Disetujui{background:#d4edda}.b.Macet-Kendala,.b.Kritis,.b.Kendala,.b.Macet{background:#f8d7da}.b.Tinggi,.b.Hampir{background:#ffe8b3}
+.bar{height:8px;background:#e5e8ec;border-radius:4px;min-width:60px}.bar i{display:block;height:100%;background:var(--teal);border-radius:4px}
+dialog{border:0;border-radius:10px;width:min(640px,95vw);max-height:90vh}dialog::backdrop{background:#0006}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:8px}.f label{display:flex;flex-direction:column;font-size:12px;gap:2px}.f .full{grid-column:1/-1}
+#toast{position:fixed;bottom:14px;right:14px;background:#222;color:#fff;padding:9px 14px;border-radius:6px;display:none}
+@media(max-width:760px){body{flex-direction:column}aside{width:100%;display:flex;overflow-x:auto;gap:4px;padding:6px}aside h1{display:none}aside a{white-space:nowrap}.f{grid-template-columns:1fr}}
+</style></head><body>
+<aside><h1>PSA &amp; Proyek</h1><nav id="nav"></nav></aside>
+<main><header><b id="ttl"></b><span id="conn" class="b">…</span><button onclick="load()">⟳ Sinkron</button><button class="g" onclick="owner()">Salin Ringkasan Owner</button></header><section id="v"></section></main>
+<dialog id="dlg"></dialog><div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+const CONFIG={API_URL:"TEMPEL_URL_WEB_APP_APPS_SCRIPT_DI_SINI"};
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),rp=n=>'Rp '+(+n||0).toLocaleString('id-ID');
+// ===== Lapisan API (satu-satunya tempat fetch) =====
+async function apiRequest(action,params={},post=false){
+ if(CONFIG.API_URL.startsWith('TEMPEL'))throw new Error('API_URL belum diisi. Tempel URL Web App Apps Script di CONFIG.API_URL pada index.html.');
+ const r=post?await fetch(CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,...params})}):await fetch(CONFIG.API_URL+'?'+new URLSearchParams({action,...params}));
+ const j=await r.json();if(!j.success)throw new Error(j.message);return j.data}
+const create=(table,data)=>apiRequest('create',{table,data},1),update=(table,id,data)=>apiRequest('update',{table,id,data},1),remove=(table,id)=>apiRequest('delete',{table,id},1),getLogs=(table,id)=>apiRequest('getLogs',{table,id}),exportAll=()=>apiRequest('exportAll'),importAll=data=>apiRequest('importAll',{data},1);
+// ===== Konfigurasi UI =====
+const ST=['Belum Berjalan','Sedang Berjalan','Hampir Selesai','Selesai','Macet-Kendala'];
+const EN={status:ST,status_proyek:ST,status_produksi:ST,tingkat_urgensi:['Kritis','Tinggi','Sedang','Rendah'],status_aktif:['Aktif','Arsip'],status_cabang:['Aktif','Tidak Aktif','Persiapan'],
+ status_pembayaran:['Belum Diajukan','Menunggu Persetujuan','Disetujui','Dibayar','Ditolak'],status_pengadaan:['Belum Berjalan','Diproses','Dikirim','Diterima','Kendala'],status_pengajuan:['Draft','Diajukan','Disetujui','Ditolak'],
+ status_kandidat:['Kandidat','Dipilih','Ditolak','Cadangan'],status_desain:['Belum','Proses','Revisi','Menunggu ACC','Disetujui'],status_rab_sipil:['Belum Ada','Proses','Diajukan','Disetujui'],status_rab_interior:['Belum Ada','Proses','Diajukan','Disetujui'],
+ status_tahap:['Belum','Proses','Menunggu','Selesai','Macet'],pihak_pendukung:['Coach','Owner/Direktur','Keuangan','Gudang/Admin','Vendor/Tukang'],kategori:['Operasional','SDM','Penjualan','Stok','Sarana','Pelayanan','Administrasi','Lainnya'],
+ jenis_proyek:['Pembukaan Cabang','Renovasi','Fasade','Sipil','Interior','Eksterior','Lainnya'],jenis_transaksi:['RAB','DP','Termin','Pelunasan'],tipe_data:['PSA','PROYEK','PRODUKSI','PENGADAAN','ANGGARAN'],jenis_produksi:['Interior','Eksterior','Furniture','Signage','Lainnya']};
+const FK={id_cabang:['MASTER_CABANG','nama_cabang'],id_proyek:['DATA_PROYEK','nama_proyek'],id_vendor_proyek:['DATA_VENDOR','nama_vendor'],vendor_terpilih_id:['DATA_VENDOR','nama_vendor'],id_produksi:['DATA_PRODUKSI','nama_pekerjaan']};
+const STC={DATA_PSA:'status',DATA_PROYEK:'status_proyek',DATA_PRODUKSI:'status_produksi',DATA_PENGADAAN:'status_pengadaan',DATA_ANGGARAN:'status_pembayaran'};
+const TYPE={DATA_PSA:'PSA',DATA_PROYEK:'PROYEK',DATA_PRODUKSI:'PRODUKSI',DATA_PENGADAAN:'PENGADAAN',DATA_ANGGARAN:'ANGGARAN'};
+const PAGES=[['dash','Dashboard'],['psa','Monitoring PSA',['DATA_PSA']],['pry','Proyek Cabang',['DATA_PROYEK']],['vnd','Vendor & Penawaran',['DATA_VENDOR']],['ang','Anggaran & Pembayaran',['DATA_ANGGARAN']],['prd','Produksi 7 Tahap',['DATA_PRODUKSI','DETAIL_TAHAP_PRODUKSI']],['pgd','Pengadaan Cabang',['DATA_PENGADAAN']],['log','Log Aktivitas',['LOG_AKTIVITAS']],['mst','Master Data',['MASTER_CABANG','RELASI_DUKUNGAN','MASTER_REFERENSI']],['set','Pengaturan & Backup']];
+const ty=k=>/^(tanggal|target|deadline|realisasi)/.test(k)?'date':/^(nilai|biaya|jumlah|progres|total|termin|nomor)/.test(k)?'number':/deskripsi|catatan|keterangan|alamat|tindakan|alasan|kendala|arahan|tindak_lanjut/.test(k)?'textarea':'text';
+let D={},page='dash',F={},today=new Date().toISOString().slice(0,10);
+const toast=(m,e)=>{const t=$('#toast');t.textContent=m;t.style.background=e?'#b3261e':'#222';t.style.display='block';setTimeout(()=>t.style.display='none',3500)};
+const rows=t=>D[t]?.rows||[],idc=t=>D[t].headers[0];
+const nm=(k,v)=>{if(!v)return '';const f=FK[k];if(!f||!D[f[0]])return v;const r=rows(f[0]).find(x=>x[idc(f[0])]==v);return r?r[f[1]]:v};
+const days=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
+// ===== Muat data =====
+async function load(){$('#v').innerHTML='<p>Memuat data…</p>';try{D=await exportAll();$('#conn').textContent='Terhubung';$('#conn').className='b Selesai'}catch(e){$('#conn').textContent='Tidak terhubung';$('#conn').className='b Kritis';$('#v').innerHTML='<div class="box"><b>Gagal memuat data</b><p>'+esc(e.message)+'</p></div>';return}render()}
+function nav(){$('#nav').innerHTML=PAGES.map(p=>`<a class="${p[0]==page?'on':''}" onclick="go('${p[0]}')">${p[1]}</a>`).join('')}
+function go(p){page=p;F={};nav();render()}
+function render(){nav();const p=PAGES.find(x=>x[0]==page);$('#ttl').textContent=p[1]+' — Posisi data: '+new Date().toLocaleDateString('id-ID',{dateStyle:'long'});if(!D.DATA_PSA)return;
+ $('#v').innerHTML=page=='dash'?dash():page=='set'?sett():p[2].map(tbl).join('')}
+// ===== Tabel generik =====
+const badge=v=>v?`<span class="b ${esc(String(v).split(' ')[0])}">${esc(v)}</span>`:'';
+function cell(k,v){if(k.startsWith('status')||k=='tingkat_urgensi')return badge(v);if(k=='progres_terakhir'&&v!=='')return `<div class="bar"><i style="width:${+v}%"></i></div>${+v}%`;if(/^(nilai|biaya)/.test(k)&&v!=='')return rp(v);return esc(FK[k]?nm(k,v):v)}
+function tbl(t){const h=D[t].headers,q=(F[t+'q']||'').toLowerCase(),sc=h.find(k=>EN[k]&&k.startsWith('status')),sv=F[t+'s']||'';
+ let r=rows(t).filter(x=>(!q||JSON.stringify(x).toLowerCase().includes(q))&&(!sv||x[sc]==sv)).slice(-300);
+ return `<div class="box"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><b style="flex:1">${t} (${r.length})</b><input placeholder="Cari…" value="${esc(F[t+'q']||'')}" onchange="F['${t}q']=this.value;render()">${sc?`<select onchange="F['${t}s']=this.value;render()"><option value="">Semua status</option>${EN[sc].map(s=>`<option ${s==sv?'selected':''}>${s}</option>`).join('')}</select>`:''}<button onclick="form('${t}')">+ Tambah</button><button class="g" onclick="csv('${t}')">CSV</button></div>
+ <div class="w"><table><tr>${h.map(k=>`<th>${k}</th>`).join('')}<th>Aksi</th></tr>${r.length?r.map(x=>`<tr>${h.map(k=>`<td title="${esc(x[k])}">${cell(k,x[k])}</td>`).join('')}<td>${TYPE[t]?`<button class="g" onclick="logs('${t}','${x[h[0]]}')">Log</button> `:''}<button class="g" onclick="form('${t}','${x[h[0]]}')">Edit</button> <button class="r" onclick="del('${t}','${x[h[0]]}')">Hapus</button></td></tr>`).join(''):`<tr><td colspan="${h.length+1}">Belum ada data.</td></tr>`}</table></div></div>`}
+// ===== Form CRUD =====
+function form(t,id){const h=D[t].headers,o=id?rows(t).find(x=>x[h[0]]==id):{};
+ const fld=k=>{const v=o[k]??'',ro=k==h[0]||k=='tanggal_waktu';if(ro)return id?`<label>${k}<input value="${esc(v)}" disabled></label>`:'';
+  let i;if(FK[k]){const [pt,pn]=FK[k];i=`<select name="${k}"><option value=""></option>${rows(pt).map(r=>`<option value="${esc(r[idc(pt)])}" ${r[idc(pt)]==v?'selected':''}>${esc(r[pn])} (${esc(r[idc(pt)])})</option>`).join('')}</select>`}
+  else if(EN[k])i=`<select name="${k}"><option value=""></option>${EN[k].map(s=>`<option ${s==v?'selected':''}>${s}</option>`).join('')}</select>`;
+  else if(ty(k)=='textarea')i=`<textarea name="${k}" rows="2">${esc(v)}</textarea>`;else i=`<input name="${k}" type="${ty(k)}" value="${esc(v)}" ${ty(k)=='number'?'min="0"'+(k=='progres_terakhir'?' max="100"':''):''}>`;
+  return `<label class="${ty(k)=='textarea'?'full':''}">${k}${i}</label>`};
+ $('#dlg').innerHTML=`<form class="f" onsubmit="save(event,'${t}','${id||''}')"><h3 class="full">${id?'Edit':'Tambah'} ${t}</h3>${h.map(fld).join('')}<div class="full"><button>Simpan</button> <button type="button" class="g" onclick="dlg.close()">Batal</button></div></form>`;$('#dlg').showModal()}
+async function save(e,t,id){e.preventDefault();const d={};new FormData(e.target).forEach((v,k)=>d[k]=v);
+ const a=d.tanggal_mulai_penanganan||d.tanggal_mulai,b=d.tanggal_selesai||d.realisasi_selesai;if(a&&b&&b<a&&!confirm('Tanggal selesai lebih awal dari tanggal mulai. Lanjutkan?'))return;
+ if(STC[t]&&d[STC[t]]=='Selesai'&&!b&&t!='DATA_ANGGARAN'&&t!='DATA_PENGADAAN'&&!confirm('Status Selesai tanpa tanggal selesai. Lanjutkan?'))return;
+ try{id?await update(t,id,d):await create(t,d);dlg.close();toast('Data berhasil disimpan');await load()}catch(x){toast(x.message,1)}}
+async function del(t,id){if(!confirm('Hapus '+id+'? Data yang masih direferensikan data lain akan ditolak server.'))return;try{await remove(t,id);toast('Data dihapus');await load()}catch(x){toast(x.message,1)}}
+async function logs(t,id){let l=[];try{l=await getLogs(t,id)}catch(x){return toast(x.message,1)}
+ $('#dlg').innerHTML=`<h3>Log ${id}</h3><div class="w"><table><tr><th>Waktu</th><th>Aktivitas</th><th>Status</th><th>Kendala</th><th>Arahan Owner</th><th>Tindak lanjut</th></tr>${l.map(x=>`<tr><td>${esc(x.tanggal_waktu)}</td><td>${esc(x.nama_aktivitas)}</td><td>${esc(x.status_sebelumnya)}→${esc(x.status_baru)}</td><td>${esc(x.kendala)}</td><td>${esc(x.arahan_owner)}</td><td>${esc(x.tindak_lanjut)}</td></tr>`).join('')||'<tr><td colspan=6>Kosong</td></tr>'}</table></div>
+ <form class="f" onsubmit="addlog(event,'${TYPE[t]}','${id}')"><label class="full">Aktivitas<input name="nama_aktivitas" required></label><label>Kendala<input name="kendala"></label><label>Arahan Owner<input name="arahan_owner"></label><label>Tindak lanjut<input name="tindak_lanjut"></label><label>PIC<input name="pic"></label><div class="full"><button>Tambah Log</button> <button type="button" class="g" onclick="dlg.close()">Tutup</button></div></form>`;$('#dlg').showModal()}
+async function addlog(e,tp,id){e.preventDefault();const d={tipe_data:tp,id_referensi:id};new FormData(e.target).forEach((v,k)=>d[k]=v);try{await create('LOG_AKTIVITAS',d);dlg.close();toast('Log ditambahkan');await load()}catch(x){toast(x.message,1)}}
+// ===== Dashboard =====
+const done=s=>s=='Selesai',act=r=>r.status_aktif!='Arsip';
+function dash(){const psa=rows('DATA_PSA').filter(act),pry=rows('DATA_PROYEK'),prd=rows('DATA_PRODUKSI'),pgd=rows('DATA_PENGADAAN'),ang=rows('DATA_ANGGARAN');
+ const W=[...psa.map(r=>[r.status,'PSA',r.nama_masalah,r.target_selesai,r.id_cabang,r.tingkat_urgensi,r.titik_kemacetan,r.pihak_pendukung,r.tindakan_selanjutnya]),...pry.map(r=>[r.status_proyek,'Proyek',r.nama_proyek,r.target_selesai,r.id_cabang,'',r.bottleneck,'',r.catatan]),...prd.map(r=>[r.status_produksi,'Produksi',r.nama_pekerjaan,r.target_selesai,'','',r.titik_henti,'',r.catatan_terakhir])];
+ const c=s=>W.filter(w=>w[0]==s).length,tot=W.length,pct=tot?Math.round(c('Selesai')/tot*100):0;
+ const kp=[['Total pekerjaan',tot,'PSA aktif + proyek + produksi'],['PSA aktif',psa.filter(r=>!done(r.status)).length,'PSA belum selesai'],['Proyek',pry.length,''],['Produksi',prd.length,''],['Item pengadaan',pgd.length,'dihitung terpisah'],['Macet/Kendala',c('Macet-Kendala'),''],['Hampir selesai',c('Hampir Selesai'),''],['Selesai',c('Selesai'),''],['Belum berjalan',c('Belum Berjalan'),''],['% selesai',pct+'%','selesai ÷ total pekerjaan']];
+ const over=W.filter(w=>w[3]&&w[3]<today&&!done(w[0])),soon=W.filter(w=>w[3]&&w[3]>=today&&days(today,w[3])<=7&&!done(w[0]));
+ const hot=W.filter(w=>w[0]=='Macet-Kendala'||['Kritis','Tinggi'].includes(w[5])&&!done(w[0]));
+ const ag=psa.filter(r=>!done(r.status)).map(r=>({...r,age:r.tanggal_mulai_penanganan?days(r.tanggal_mulai_penanganan,today):-1})).sort((a,b)=>b.age-a.age);
+ const sum=(a,k)=>a.reduce((s,r)=>s+(+r[k]||0),0),rab=sum(pry,'total_anggaran'),real=sum(ang.filter(r=>r.status_pembayaran=='Dibayar'),'nilai_realisasi');
+ const mx=rows('DATA_PRODUKSI').map(p=>{const s=rows('DETAIL_TAHAP_PRODUKSI').filter(x=>x.id_produksi==p.id_produksi).sort((a,b)=>a.nomor_tahap-b.nomor_tahap),n=s.filter(x=>x.status_tahap=='Selesai').length,a=s.find(x=>x.status_tahap!='Selesai');return `<tr><td>${esc(p.nama_pekerjaan)}</td><td><div class="bar"><i style="width:${Math.round(n/7*100)}%"></i></div>${n}/7</td><td>${a?esc(a.nama_tahap):'-'} ${s.some(x=>x.status_tahap=='Macet')?'<span class="b Macet">Ada tahap macet</span>':''}</td><td>${esc(nm('id_vendor_proyek',p.id_vendor_proyek))}</td><td>${rp(p.nilai_pekerjaan)}</td><td>${badge(p.status_produksi)}</td></tr>`}).join('');
+ setTimeout(()=>{if(window.Chart&&$('#ch'))new Chart($('#ch'),{type:'doughnut',data:{labels:ST,datasets:[{data:ST.map(c),backgroundColor:['#9aa5b1','#0f8b8d','#d9a521','#2e9e5b','#b3261e']}]}})},0);
+ const L=a=>a.length?`<div class="w"><table><tr><th>Jenis</th><th>Pekerjaan</th><th>Cabang</th><th>Status</th><th>Urgensi</th><th>Titik macet</th><th>Pihak</th><th>Tindak lanjut</th><th>Target</th></tr>${a.slice(0,15).map(w=>`<tr><td>${w[1]}</td><td>${esc(w[2])}</td><td>${esc(nm('id_cabang',w[4]))}</td><td>${badge(w[0])}</td><td>${badge(w[5])}</td><td>${esc(w[6])}</td><td>${esc(w[7])}</td><td>${esc(w[8])}</td><td>${esc(w[3])}</td></tr>`).join('')}</table></div>`:'<p>Tidak ada.</p>';
+ return `<div class="k">${kp.map(k=>`<div><small>${k[0]}</small><b>${k[1]}</b><small>${k[2]}</small></div>`).join('')}</div>
+ <div class="box"><b>Anggaran</b> — Total RAB/anggaran proyek: ${rp(rab)} | Diajukan: ${rp(sum(ang,'nilai_pengajuan'))} | Disetujui: ${rp(sum(ang,'nilai_disetujui'))} | Realisasi (status Dibayar): ${rp(real)} | Sisa: ${rp(rab-real)} | Menunggu persetujuan: ${ang.filter(r=>r.status_pembayaran=='Menunggu Persetujuan').length} transaksi</div>
+ <div class="box" style="max-width:340px"><b>Komposisi status</b><canvas id="ch"></canvas>${window.Chart?'':'<p>Chart.js gagal dimuat; lihat KPI di atas.</p>'}</div>
+ <div class="box"><b>Sorotan kritis (macet / urgensi tinggi)</b>${L(hot)}</div><div class="box"><b>Overdue (${over.length})</b>${L(over)}<b>Jatuh tempo ≤7 hari (${soon.length})</b>${L(soon)}</div>
+ <div class="box"><b>Aging PSA belum selesai</b><div class="w"><table><tr><th>Cabang</th><th>Coach</th><th>Masalah</th><th>Urgensi</th><th>Mulai</th><th>Update</th><th>Lama (hari)</th><th>Target</th><th>Hambatan</th></tr>${ag.map(r=>`<tr><td>${esc(nm('id_cabang',r.id_cabang))}</td><td>${esc(r.nama_coach)}</td><td>${esc(r.nama_masalah)}</td><td>${badge(r.tingkat_urgensi)}</td><td>${esc(r.tanggal_mulai_penanganan)||'Tanggal belum diisi'}</td><td>${esc(r.tanggal_update)}</td><td>${r.age<0?'Belum diketahui':r.age}</td><td>${esc(r.target_selesai)}</td><td>${esc(r.titik_kemacetan)}</td></tr>`).join('')||'<tr><td colspan=9>Tidak ada.</td></tr>'}</table></div></div>
+ <div class="box"><b>Matriks produksi 7 tahap</b><div class="w"><table><tr><th>Pekerjaan</th><th>Progres</th><th>Tahap aktif</th><th>Vendor</th><th>Nilai</th><th>Status</th></tr>${mx||'<tr><td colspan=6>Belum ada produksi.</td></tr>'}</table></div></div>`}
+// ===== Pengaturan, ekspor, impor =====
+function sett(){return `<div class="box"><button onclick="ping()">Tes Koneksi API</button> <button onclick="bk()">Ekspor JSON</button> <label class="g" style="display:inline-block;padding:6px 9px;border:1px solid var(--line);border-radius:6px">Impor JSON <input type="file" accept=".json" hidden onchange="imp(this.files[0])"></label></div><div class="box"><b>Ekspor CSV per modul</b><p>${Object.keys(D).map(t=>`<button class="g" onclick="csv('${t}')">${t}</button>`).join(' ')}</p></div>`}
+async function ping(){try{await apiRequest('ping');toast('API terhubung')}catch(e){toast(e.message,1)}}
+const dl=(n,txt,m)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:m}));a.download=n;a.click()};
+const csv=t=>dl(t+'.csv','\ufeff'+[D[t].headers,...rows(t).map(r=>D[t].headers.map(k=>r[k]))].map(l=>l.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n'),'text/csv');
+const bk=()=>dl('backup-psa-'+today+'.json',JSON.stringify(D),'application/json');
+async function imp(f){if(!f)return;try{const d=JSON.parse(await f.text()),n=Object.values(d).reduce((s,t)=>s+(t.rows||[]).length,0);if(!confirm('Impor '+n+' record? ID yang sudah ada akan DITIMPA, ID baru ditambahkan.'))return;const r=await importAll(d);toast(r.count+' record diimpor');await load()}catch(e){toast('Impor gagal: '+e.message,1)}}
+function owner(){const m=[],p=rows('DATA_PSA').filter(r=>!done(r.status)&&act(r)),by=x=>p.filter(r=>r.pihak_pendukung==x).map(r=>'- '+r.nama_masalah+' ('+nm('id_cabang',r.id_cabang)+')');
+ const ag=p.filter(r=>r.tanggal_mulai_penanganan).sort((a,b)=>a.tanggal_mulai_penanganan<b.tanggal_mulai_penanganan?-1:1).slice(0,5).map(r=>'- '+r.nama_masalah+': '+days(r.tanggal_mulai_penanganan,today)+' hari');
+ const dl2=[...p,...rows('DATA_PROYEK').filter(r=>!done(r.status_proyek))].filter(r=>r.target_selesai&&r.target_selesai<today).map(r=>'- '+(r.nama_masalah||r.nama_proyek)+' (target '+r.target_selesai+')');
+ m.push('RINGKASAN OWNER '+today,'\n1. Butuh keputusan Owner/Direktur',...by('Owner/Direktur'),'\n2. Butuh proses Keuangan',...by('Keuangan'),...rows('DATA_ANGGARAN').filter(r=>r.status_pembayaran=='Menunggu Persetujuan').map(r=>'- Pembayaran '+r.id_transaksi+' '+rp(r.nilai_pengajuan)),'\n3. Gudang/Admin',...by('Gudang/Admin'),'\n4. Vendor/Tukang',...by('Vendor/Tukang'),'\n5. Deadline terlewat',...dl2,'\n6. Aging PSA tertinggi',...ag);
+ navigator.clipboard.writeText(m.join('\n')).then(()=>toast('Ringkasan disalin'),()=>toast('Gagal menyalin',1))}
+nav();load();
+</script></body></html>
